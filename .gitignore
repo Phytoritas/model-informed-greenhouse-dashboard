@@ -24,3 +24,7 @@ logs/
 
 .env
 config.yaml
+/docs/
+/.rah/
+/AGENTS.md
+/Phytoritas.md
