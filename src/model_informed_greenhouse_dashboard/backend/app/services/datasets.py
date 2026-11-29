@@ -34,6 +34,7 @@ from typing import Any
 import pandas as pd
 
 from ..config import settings
+from .ingest import with_photon_flux
 
 
 #: Canonical environment schema the simulator consumes (services/ingest.py ranges +
@@ -140,12 +141,13 @@ def validate_environment_frame(df: pd.DataFrame) -> dict[str, Any]:
     Returns a summary (rows, date range) on success; raises :class:`DatasetError`
     with a specific reason on failure.
     """
+    df = with_photon_flux(df)
     missing = [column for column in REQUIRED_COLUMNS if column not in df.columns]
     if missing:
         raise DatasetError(
             "필수 컬럼이 없습니다: "
             + ", ".join(missing)
-            + f". 필요한 컬럼: {', '.join(REQUIRED_COLUMNS)}"
+            + f". 필요한 컬럼: {', '.join(REQUIRED_COLUMNS)} (PAR_umol 또는 SW_in_Wm2)"
         )
 
     if len(df) < _MIN_ROWS:

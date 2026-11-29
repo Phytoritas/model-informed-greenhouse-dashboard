@@ -7,10 +7,9 @@ import math
 from typing import Any
 
 from ...adapters.cucumber import CucumberAdapter
-from model_informed_greenhouse_dashboard.models.legacy.CucumberModel import gompertz_growth
 from .canopy_integration import CanopyLayerDefinition, integrate_canopy_layers
-from .gas_exchange_fvcb import solve_cucumber_leaf_fvcb
-from .stomatal_ball_berry import BallBerryParameters, solve_coupled_leaf_exchange
+from .cucumber_v2 import CucumberModel, electron_transport_rate, gompertz_growth
+from .stomatal_ball_berry import CoupledGasExchangeResult
 
 
 def _as_datetime(value: datetime | date | None) -> datetime:
@@ -35,9 +34,11 @@ def _leaf_area_by_rank(adapter: CucumberAdapter) -> list[dict[str, float | int]]
     remaining_leaves = int(getattr(model, "remaining_leaves", 0))
     leaves = list(getattr(model, "leaves_info", []) or [])
     active_leaves = leaves[-remaining_leaves:] if remaining_leaves > 0 else []
+    # Node number of the oldest remaining leaf; leaves are stored oldest first.
+    first_node = int(getattr(model, "nodes", len(active_leaves))) - len(active_leaves) + 1
     ranked_areas: list[dict[str, float | int]] = []
 
-    for leaf in active_leaves:
+    for index, leaf in enumerate(active_leaves):
         emergence_thermal_time = float(leaf.get("Thermal Time", 0.0))
         thermal_age = max(0.0, cumulative_thermal_time - emergence_thermal_time)
         area_cm2 = float(
@@ -50,7 +51,7 @@ def _leaf_area_by_rank(adapter: CucumberAdapter) -> list[dict[str, float | int]]
         )
         ranked_areas.append(
             {
-                "rank": int(leaf.get("Leaf Number", 0)),
+                "rank": int(leaf.get("Leaf Number", first_node + index)),
                 "area_cm2": round(area_cm2, 3),
                 "leaf_area_index": round(
                     area_cm2 * float(getattr(model, "leaf_area_conversion_factor", 0.0)),
@@ -73,6 +74,78 @@ def _leaf_class_for_position(position: int, total_layers: int) -> str:
     if position < middle_cutoff:
         return "middle"
     return "bottom"
+
+
+def _guardrail_leaf_exchange(guardrail_state: str) -> CoupledGasExchangeResult:
+    return CoupledGasExchangeResult(
+        a_n=0.0,
+        a_c=0.0,
+        a_j=0.0,
+        r_d=0.0,
+        g_sw=0.0,
+        g_sc=0.0,
+        c_i=0.0,
+        transpiration_proxy=0.0,
+        limiting_factor="guardrail",
+        iterations=0,
+        converged=False,
+        guardrail_state=guardrail_state,
+    )
+
+
+def _solve_leaf_exchange(
+    model: CucumberModel,
+    rank_params: dict[str, float],
+    ppfd_umol_m2_s: float,
+) -> CoupledGasExchangeResult:
+    """Leaf CO2 and water-vapour exchange of CucumberModel 2.0 at canopy temperature.
+
+    The model solves FvCB photosynthesis with Ball-Berry stomatal conductance at
+    the current CO2 and humidity. Ci is recovered from the stomatal CO2 supply,
+    and the limiting process is the smaller of the Rubisco and electron
+    transport carboxylation rates at that Ci.
+    """
+    ambient_co2_ppm = float(getattr(model, "u_CO2", 0.0))
+    if not math.isfinite(ambient_co2_ppm) or ambient_co2_ppm <= 0:
+        return _guardrail_leaf_exchange("invalid_ambient_co2")
+    if getattr(model, "RH", None) is None:
+        return _guardrail_leaf_exchange("missing_relative_humidity")
+
+    leaf_temperature_k = float(getattr(model, "T_c", 298.15))
+    try:
+        a_n, r_d, g_sw = model.calculate_leaf_fvcb(leaf_temperature_k, ppfd_umol_m2_s, rank_params)
+    except (ArithmeticError, ValueError):
+        return _guardrail_leaf_exchange("leaf_solver_failed")
+
+    biochemistry = model.calculate_leaf_biochemistry(leaf_temperature_k, rank_params)
+    ppfd = max(0.0, float(ppfd_umol_m2_s))
+    vcmax = biochemistry["vcmax"] * model.calculate_vcmax_light_factor(ppfd)
+    electron_transport = electron_transport_rate(
+        ppfd, biochemistry["jmax"], biochemistry["alpha"], biochemistry["theta"]
+    )
+    g_sw_mol = g_sw * model.P_air / (model.fvcb_params["R"] * leaf_temperature_k)
+    c_i = ambient_co2_ppm - a_n / (g_sw_mol / 1.6)
+    gamma_star = biochemistry["gamma_star"]
+    michaelis = biochemistry["kc"] * (1.0 + biochemistry["oxygen"] / biochemistry["ko"])
+    rubisco_rate = vcmax / (c_i + michaelis)
+    electron_transport_limited_rate = electron_transport / (4.0 * c_i + 8.0 * gamma_star)
+    rh_eff = min(1.0, max(0.05, float(model.RH)))
+
+    return CoupledGasExchangeResult(
+        a_n=max(0.0, a_n),
+        a_c=rubisco_rate * (c_i - gamma_star),
+        a_j=electron_transport_limited_rate * (c_i - gamma_star),
+        r_d=r_d,
+        g_sw=g_sw,
+        g_sc=g_sw / 1.6,
+        c_i=c_i,
+        transpiration_proxy=max(0.0, g_sw * (1.0 - rh_eff)),
+        limiting_factor=(
+            "rubisco" if rubisco_rate <= electron_transport_limited_rate else "electron_transport"
+        ),
+        iterations=1,
+        converged=True,
+    )
 
 
 def _build_cucumber_gas_exchange(adapter: CucumberAdapter) -> dict[str, Any]:
@@ -108,32 +181,13 @@ def _build_cucumber_gas_exchange(adapter: CucumberAdapter) -> dict[str, Any]:
             )
         )
 
-    ball_berry = BallBerryParameters(g0=0.045, g1=8.376)
-
-    def _solver(layer: CanopyLayerDefinition, ppfd_umol_m2_s: float):
-        def _assimilation(c_i_ppm: float):
-            return solve_cucumber_leaf_fvcb(
-                leaf_temperature_k=float(getattr(model, "T_c", 298.15)),
-                ppfd_umol_m2_s=ppfd_umol_m2_s,
-                c_i_ppm=c_i_ppm,
-                rank_params=layer_params[layer.label],
-                fvcb_params=model.fcvb_params,
-            )
-
-        return solve_coupled_leaf_exchange(
-            ambient_co2_ppm=float(getattr(model, "u_CO2", 0.0)),
-            rh_fraction=float(getattr(model, "RH", 0.0)),
-            assimilation_solver=_assimilation,
-            ball_berry=ball_berry,
-            leaf_temperature_k=float(getattr(model, "T_c", 298.15)),
-            ci_initial=float(getattr(model, "Ci", max(1.0, getattr(model, "u_CO2", 0.0) * 0.7))),
-        )
-
     profile = integrate_canopy_layers(
         top_ppfd_umol_m2_s=float(getattr(model, "u_PAR", 0.0)),
         extinction_coefficient=0.8,
         layers=layers,
-        leaf_solver_factory=_solver,
+        leaf_solver_factory=lambda layer, ppfd: _solve_leaf_exchange(
+            model, layer_params[layer.label], ppfd
+        ),
         respiration_umol_m2_s=0.0,
     )
 
@@ -256,7 +310,7 @@ def apply_cucumber_work_event(
     removed_veg_dw = float(model.perform_leaf_pruning())
     model.vegetative_dw = max(0.0, float(getattr(model, "vegetative_dw", 0.0)) - removed_veg_dw)
     model.LAI = float(model.calculate_current_lai())
-    model.f_c = min(1.0, model.LAI / 3.0)
+    model.f_c = float(model.calculate_vegetation_cover())
     adapter._leaf_prune_baseline = float(getattr(model, "remaining_leaves", target_leaf_count))
     if adapter._last_state is not None:
         adapter._last_state.update(

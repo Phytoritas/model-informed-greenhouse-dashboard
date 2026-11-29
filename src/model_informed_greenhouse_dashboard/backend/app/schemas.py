@@ -17,8 +17,8 @@ class EnvRow(BaseModel):
     
     # Crop-specific optional fields
     n_fruits_per_truss: Optional[int] = Field(default=4, ge=1, le=10)
-    pruning_threshold: Optional[int] = Field(default=18, ge=10, le=30)
-    target_leaf_count: Optional[int] = Field(default=15, ge=10, le=30)
+    pruning_threshold: Optional[int] = Field(default=19, ge=10, le=30)
+    target_leaf_count: Optional[int] = Field(default=17, ge=10, le=30)
 
 
 # ===== Output Schemas =====
@@ -41,8 +41,11 @@ class StateData(BaseModel):
 
 class TomatoKPI(BaseModel):
     """Tomato-specific KPIs."""
-    harvest_kg_ha: float = Field(description="Harvested fruit per hectare (kg/ha)")
-    harvest_kg_total: float = Field(description="Total harvested fruit (kg)")
+    harvest_kg_ha: float = Field(description="Harvested fruit dry matter per hectare (kg/ha)")
+    harvest_kg_total: float = Field(description="Total harvested fruit dry matter (kg)")
+    harvest_fresh_kg_total: Optional[float] = Field(default=None, description="Cumulative harvested fresh fruit (kg)")
+    daily_harvest_fresh_kg: Optional[float] = Field(default=None, description="Fresh fruit harvested on the current day (kg)")
+    previous_day_harvest_fresh_kg: Optional[float] = Field(default=None, description="Fresh fruit harvested on the previous day (kg)")
     epsilon: float = Field(description="Crop efficiency (gDM/MJ)")
     active_trusses: int = Field(description="Number of active trusses")
     daily_transpiration_mm: float = Field(description="Daily transpiration (mm)")

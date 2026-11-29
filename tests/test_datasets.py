@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from model_informed_greenhouse_dashboard import get_app
 from model_informed_greenhouse_dashboard.backend.app.config import settings
 from model_informed_greenhouse_dashboard.backend.app.services import datasets
+from model_informed_greenhouse_dashboard.backend.app.services.ingest import BatchIngestor
 
 
 def _valid_csv(hours: int = 6) -> bytes:
@@ -52,6 +53,19 @@ def test_missing_columns_are_rejected(temp_data_dir) -> None:
             filename="bad.csv", content=b"datetime,T_air_C\n2024-07-01 00:00,18\n"
         )
     assert "필수 컬럼" in str(exc.value)
+
+
+def test_indoor_shortwave_upload_drives_replay(temp_data_dir) -> None:
+    content = (
+        b"datetime,T_air_C,SW_in_Wm2,CO2_ppm,RH_percent,wind_speed_ms\n"
+        b"2024-07-01 07:00,22,0,430,70,0.3\n"
+        b"2024-07-01 08:00,22,200,430,70,0.3\n"
+    )
+    info = datasets.save_uploaded_dataset(filename="shortwave.csv", content=content)
+    frame = BatchIngestor(str(datasets.resolve_dataset_path(info.name))).load()
+    assert frame["PAR_umol"].tolist() == pytest.approx([0, 414])
+    assert frame["SW_in_Wm2"].tolist() == [0, 200]
+    assert all(report["status"] == "ok" for report in frame["data_quality"])
 
 
 def test_empty_file_is_rejected(temp_data_dir) -> None:

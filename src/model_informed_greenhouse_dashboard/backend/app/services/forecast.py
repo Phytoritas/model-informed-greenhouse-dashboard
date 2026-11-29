@@ -139,6 +139,12 @@ def _branch_worker(adapter_class_name: str,
         if initial_fruit is not None and initial_harvest is not None else None
     )
     previous_harvest_dm = initial_harvest
+    fresh_field = "harvested_fruit_fresh_weight_kg_m2"
+    previous_fresh = finite_number(initial.get(fresh_field, adapter_state.get(fresh_field)))
+    has_fresh_harvest = (
+        valid and adapter_class_name == "tomato" and previous_fresh is not None
+        and all(finite_number(state.get(fresh_field)) is not None for state in results)
+    )
     for date, group in df.groupby("date", sort=True):
         last = group.iloc[-1]
         ending_fruit = finite_number(last.get("fruit_dry_weight_g_m2"))
@@ -148,6 +154,11 @@ def _branch_worker(adapter_class_name: str,
         )
         growth_kg = None
         harvested_dry_kg = None
+        harvested_fresh_kg = None
+        if has_fresh_harvest:
+            ending_fresh = float(last[fresh_field])
+            harvested_fresh_kg = (ending_fresh - previous_fresh) * area_m2
+            previous_fresh = ending_fresh
         if valid:
             # Adding harvested DM accounts for transfers out of standing fruit.
             ending_total_dm = ending_fruit + ending_harvest
@@ -168,7 +179,7 @@ def _branch_worker(adapter_class_name: str,
         transpiration = aggregate("transpiration_g_m2", "sum") if valid else None
         daily = {
             "date": str(date),
-            "harvest_kg": None,
+            "harvest_kg": harvested_fresh_kg,
             "fruit_growth_dry_kg": growth_kg,
             "harvested_fruit_dry_kg": harvested_dry_kg,
             "fruit_dry_weight_g_m2": ending_fruit,
@@ -184,6 +195,9 @@ def _branch_worker(adapter_class_name: str,
         daily[crop_metric] = aggregate(crop_metric, "mean") if valid else None
         snapshot["daily"].append(daily)
 
+    if has_fresh_harvest:
+        snapshot["total_harvest_kg"] = sum(day["harvest_kg"] for day in snapshot["daily"])
+        snapshot["harvest_basis"] = "modeled_fresh_mass"
     if valid:
         snapshot["total_fruit_growth_dry_kg"] = sum(day["fruit_growth_dry_kg"] for day in snapshot["daily"])
         snapshot["total_ETc_mm"] = sum(day["ETc_mm"] for day in snapshot["daily"])

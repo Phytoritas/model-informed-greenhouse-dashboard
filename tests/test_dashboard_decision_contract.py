@@ -2,7 +2,8 @@
 
 import copy
 import json
-from datetime import datetime
+import math
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 
 import pandas as pd
@@ -44,33 +45,148 @@ def _state(timestamp: str, fruit_dm: float = 100.0, **overrides) -> dict:
     }
 
 
-class _ConstantFluxModel:
-    """Known latent heat gives exactly 0.1 g m-2 s-1 transpiration."""
+# Both crop stubs hold the canopy at the 22 C air temperature of _row, so no
+# sensible heat is exchanged. Latent heat of 245 W m-2 equals transpiration of
+# 0.1 g m-2 s-1 at 2450 J g-1. Net CO2 exchange is zero, so dry masses, leaves
+# and trusses stay constant.
+CANOPY_LAI = 2.0
+CANOPY_TEMPERATURE_K = 295.15
+LATENT_HEAT_W_M2 = 245.0
+TRANSPIRATION_G_M2_S = 0.1
+GROSS_PHOTOSYNTHESIS_UMOL_M2_S = 10.0
+STOMATAL_CONDUCTANCE_M_S = 0.002
+PPFD_PER_SHORTWAVE_W_M2 = 0.45 * 4.6
+
+
+class _ConstantFluxCucumberModel:
+    """CucumberModel 2.0 interface that CucumberAdapter.step calls."""
 
     def __init__(self):
         self.durations = []
-        self.lambda_v = 2.45e6
-        self.LE = 245.0
-        self.H = 20.0
-        self.LAI = 2.0
-        self.T_c = 295.15
-        self.convergence_status_Tc = True
-        self.W_fr = 100.0
-        self.W_fr_harvested = 10.0
-        self.fruit_dw = 100.0
+        self.converges = True
+        self._last_interval_end = None
+        self._daily_records = {}
+        self.T_c = CANOPY_TEMPERATURE_K
+        self.nodes = 20
         self.remaining_leaves = 15
+        self.pruning_threshold = 19
+        self.target_leaf_count = 17
 
-    def run_timestep_calculations(self, duration, timestamp):
-        self.dt_seconds = duration
-        self.durations.append(duration)
+    def run_timestep_calculations(self, dt_seconds, current_time, *, input_row):
+        start = current_time - timedelta(seconds=dt_seconds)
+        if self._last_interval_end is not None and start != self._last_interval_end:
+            raise ValueError("end_time must advance by dt_seconds without gaps or overlaps")
+        if not self.converges:
+            raise ArithmeticError("canopy energy balance did not converge")
+        shortwave = input_row.get("SW_in_Wm2")
+        if shortwave is None:
+            shortwave = input_row["PAR_umol"] / PPFD_PER_SHORTWAVE_W_M2
+        self.SW_in_Wm2 = shortwave
+        self.u_PAR = shortwave * PPFD_PER_SHORTWAVE_W_M2
+        self.u_CO2 = input_row["CO2_ppm"]
+        self.u = input_row["wind_speed_ms"]
+        self.durations.append(dt_seconds)
+        self._last_interval_end = current_time
 
-    def calculate_canopy_photosynthesis(self, temperature):
-        return 10.0, 0.0, 0.002
+    def get_current_outputs(self, current_time):
+        dt_seconds = self.durations[-1]
+        return {
+            "LAI": CANOPY_LAI,
+            "T_canopy_C": CANOPY_TEMPERATURE_K - 273.15,
+            "sensible_heat_W_m2": 0.0,
+            "latent_heat_W_m2": LATENT_HEAT_W_M2,
+            "transpiration_g_m2": TRANSPIRATION_G_M2_S * dt_seconds,
+            "condensation_g_m2": 0.0,
+            "co2_flux_g_m2_s": 0.0,
+            "fractional_cover": 1.0 - math.exp(-0.8 * CANOPY_LAI),
+            "energy_balance_converged": 1.0,
+            "dt_seconds": dt_seconds,
+            "cumulative_thermal_time": 300.0,
+            "fruit_dry_weight_g_m2": 100.0,
+            "fruit_fresh_weight_kg_m2": 100.0 / (1000.0 * 0.03),
+            "vegetative_dry_weight_g_m2": 80.0,
+            "total_dry_weight_g_m2": 180.0,
+        }
+
+    def calculate_canopy_photosynthesis(self, t_c_k):
+        return GROSS_PHOTOSYNTHESIS_UMOL_M2_S, STOMATAL_CONDUCTANCE_M_S
+
+
+class _ConstantFluxTomatoModel:
+    """TomatoModel 2.0 interface that TomatoAdapter.step calls."""
+
+    def __init__(self):
+        self.durations = []
+        self.converges = True
+        self.growth = SimpleNamespace(
+            current_time=None, buffer_g_m2=0.0, fruits=[], trusses=[], anthesis_clock=None
+        )
+        self.simulation_start_time = None
+        self.T_c = CANOPY_TEMPERATURE_K
+        self.SLA = 266.0e-4
+        self.f_c = 1.0 - math.exp(-0.72 * CANOPY_LAI)
+        self.u_PAR = 0.0
+        self.SW_in_Wm2 = 0.0
+
+    def start_at(self, start):
+        """Stand in for the crop that TomatoAdapter builds at its first valid row."""
+        self.simulation_start_time = start
+        self.growth.current_time = start
+        return self
+
+    def run_timestep_calculations(self, dt_seconds, current_time, *, input_row):
+        if self.growth.current_time + timedelta(seconds=dt_seconds) != current_time:
+            raise ValueError("the interval must start at the crop clock")
+        if not self.converges:
+            raise ArithmeticError("canopy energy balance did not converge")
+        self.u_PAR = input_row["PAR_umol"]
+        self.SW_in_Wm2 = input_row["SW_in_Wm2"]
+        self.durations.append(dt_seconds)
+        self.growth.current_time = current_time
+
+    def _canopy_interception(self):
+        return SimpleNamespace(intercepted_sw_w_m2=self.f_c * self.SW_in_Wm2)
+
+    def get_current_outputs(self):
+        dt_seconds = self.durations[-1]
+        leaf_dry_weight_g_m2 = CANOPY_LAI / self.SLA
+        return {
+            "LAI": CANOPY_LAI,
+            "T_canopy_C": CANOPY_TEMPERATURE_K - 273.15,
+            "total_dry_weight_g_m2": leaf_dry_weight_g_m2 + 60.0 + 10.0 + 100.0,
+            "sensible_heat_W_m2": 0.0,
+            "latent_heat_W_m2": LATENT_HEAT_W_M2,
+            "net_radiation_W_m2": LATENT_HEAT_W_M2,
+            "transpiration_g_m2": TRANSPIRATION_G_M2_S * dt_seconds,
+            "condensation_g_m2": 0.0,
+            "co2_flux_g_m2_s": 0.0,
+            "energy_balance_converged": 1.0,
+            "leaf_dry_weight_g_m2": leaf_dry_weight_g_m2,
+            "stem_dry_weight_g_m2": 60.0,
+            "root_dry_weight_g_m2": 10.0,
+            "fruit_dry_weight_g_m2": 100.0,
+            "harvested_fruit_g_m2": 10.0,
+            "harvested_fruit_fresh_weight_kg_m2": 10.0 / (1000.0 * 0.062),
+            "truss_count": 0,
+        }
+
+    def calculate_canopy_photosynthesis(self, t_c_k):
+        return GROSS_PHOTOSYNTHESIS_UMOL_M2_S, STOMATAL_CONDUCTANCE_M_S
+
+
+_CONSTANT_FLUX_MODELS = {
+    TomatoAdapter: _ConstantFluxTomatoModel,
+    CucumberAdapter: _ConstantFluxCucumberModel,
+}
 
 
 def _simulator(adapter_class, rows, **kwargs):
     adapter = adapter_class(area_m2=1000.0)
-    adapter.model = _ConstantFluxModel()
+    model = _CONSTANT_FLUX_MODELS[adapter_class]()
+    adapter.model = model
+    if adapter_class is TomatoAdapter:
+        # TomatoAdapter replaces its provisional crop at the first valid row.
+        adapter._new_crop = model.start_at
     simulator = Simulator(
         adapter,
         lambda *_: None,
@@ -111,7 +227,7 @@ def test_failed_model_does_not_update_advisors_or_prescribe_crop_actions(adapter
         energy_estimator=SimpleNamespace(estimate_step=lambda **kwargs: calls.append("energy")),
         greenhouse_config={"operations": {}},
     )
-    adapter.model.convergence_status_Tc = False
+    adapter.model.converges = False
     payload = simulator.step(row)
     recommendations = DecisionSupport(adapter.name).get_recommendations(
         payload["kpi"], payload["state"], payload["irrigation"], payload["energy"], payload["env"]
@@ -270,6 +386,18 @@ def test_tomato_forecast_accounts_for_harvest_transfer_without_counting_it_as_ne
     assert result["total_fruit_growth_dry_kg"] == pytest.approx(50.0)
     assert result["total_harvested_fruit_dry_kg"] == pytest.approx(70.0)
     assert result["total_harvest_kg"] is None
+
+
+def test_tomato_forecast_reports_only_fresh_fruit_harvested_since_branch_origin(monkeypatch):
+    initial = _state("2026-04-03T23:50:00", 100.0, harvested_fruit_fresh_weight_kg_m2=0.5)
+    outputs = [
+        _state("2026-04-04T12:00:00", 105.0, harvested_fruit_fresh_weight_kg_m2=0.55),
+        _state("2026-04-05T12:00:00", 110.0, harvested_fruit_fresh_weight_kg_m2=0.57),
+    ]
+    result, _ = _forecast_from_outputs(monkeypatch, "tomato", initial, outputs)
+    assert [day["harvest_kg"] for day in result["daily"]] == pytest.approx([50, 20])
+    assert result["total_harvest_kg"] == pytest.approx(70)
+    assert result["harvest_basis"] == "modeled_fresh_mass"
 
 
 def test_forecast_does_not_hide_invalid_rows_when_sampling(monkeypatch):

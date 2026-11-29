@@ -6,13 +6,21 @@ from typing import Any, Callable, Dict
 
 import pandas as pd
 
-from ..adapters.base import ENVIRONMENT_RANGES, environment_quality, finite_number
+from ..adapters.base import ENVIRONMENT_RANGES, PPFD_PER_SHORTWAVE_W_M2, environment_quality, finite_number
 
 logger = logging.getLogger(__name__)
 
 
 class EnvironmentInputError(ValueError):
     """Environment rows cannot form an unambiguous replay timeline."""
+
+
+def with_photon_flux(df: pd.DataFrame) -> pd.DataFrame:
+    """Accept the crop models' indoor shortwave input in replay and uploads."""
+    if "PAR_umol" in df.columns or "SW_in_Wm2" not in df.columns:
+        return df
+    shortwave = pd.to_numeric(df["SW_in_Wm2"], errors="coerce")
+    return df.assign(PAR_umol=shortwave * PPFD_PER_SHORTWAVE_W_M2)
 
 
 def normalize_environment_frame(df: pd.DataFrame) -> pd.DataFrame:
@@ -44,7 +52,7 @@ def normalize_environment_frame(df: pd.DataFrame) -> pd.DataFrame:
     normalized.attrs["deduplicated_rows"] = df.attrs.get("deduplicated_rows", 0) + removed
     if removed:
         logger.info("Removed %s identical rows with repeated environment timestamps", removed)
-    return normalized
+    return with_photon_flux(normalized)
 
 
 def _clean_environment_row(row: Dict[str, Any]) -> Dict[str, Any]:

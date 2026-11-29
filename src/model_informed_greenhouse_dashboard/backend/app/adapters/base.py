@@ -14,6 +14,13 @@ ENVIRONMENT_RANGES = {
     "wind_speed_ms": (0, 10, 0.3),
 }
 
+# Indoor shortwave to photosynthetic photon flux in both V2 crop models.
+PPFD_PER_SHORTWAVE_W_M2 = 0.45 * 4.6
+
+
+class IncompatibleModelSnapshot(ValueError):
+    """A stored crop state cannot resume with the current model."""
+
 
 def finite_number(value: Any) -> float | None:
     """Return a finite number without treating a missing value as zero."""
@@ -24,8 +31,17 @@ def finite_number(value: Any) -> float | None:
     return number if math.isfinite(number) else None
 
 
+def with_row_photon_flux(row: Dict[str, Any]) -> Dict[str, Any]:
+    if "PAR_umol" not in row:
+        shortwave = finite_number(row.get("SW_in_Wm2"))
+        if shortwave is not None:
+            return {**row, "PAR_umol": shortwave * PPFD_PER_SHORTWAVE_W_M2}
+    return row
+
+
 def environment_quality(row: Dict[str, Any]) -> Dict[str, Any]:
     """Keep input defects visible even after ingestion replaces a value."""
+    row = with_row_photon_flux(row)
     previous = row.get("data_quality")
     previous = previous if isinstance(previous, dict) else {}
     issues = [dict(issue) for issue in previous.get("issues", []) if isinstance(issue, dict)]

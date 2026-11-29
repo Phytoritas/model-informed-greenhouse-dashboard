@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
+import pandas as pd
 import pytest
 from fastapi.testclient import TestClient
 
@@ -207,6 +208,40 @@ def test_crop_config_update_is_queued_when_adapter_is_inactive() -> None:
     assert "will apply" in payload["message"]
     assert payload["config"]["pruning_threshold"] == 21
     assert payload["config"]["target_leaf_count"] == 17
+
+
+def test_tomato_crop_config_uses_record_until_operator_sets_fruit_target() -> None:
+    from model_informed_greenhouse_dashboard.backend.app.adapters.tomato import TomatoAdapter
+
+    backend = _backend_main()
+    client = TestClient(get_app())
+    row = {
+        "datetime": "2024-06-13T12:00:00",
+        "T_air_C": 22,
+        "PAR_umol": 300,
+        "CO2_ppm": 550,
+        "RH_percent": 70,
+        "wind_speed_ms": 0.4,
+        "n_fruits_per_truss": 6,
+    }
+    adapter = TomatoAdapter()
+    backend.app_state["tomato"].update(adapter=adapter, df_env=pd.DataFrame([row]))
+    backend._apply_crop_config_to_adapter("tomato")
+    assert adapter.step(row)["simulation_status"] == "ok"
+    assert client.get("/api/config/crop?crop=tomato").json()["n_fruits_per_truss"] == 6
+
+    response = client.post("/api/config/crop?crop=tomato", json={"n_fruits_per_truss": 5})
+    assert response.status_code == 200
+    assert response.json()["config"]["n_fruits_per_truss"] == 5
+
+
+def test_partial_cucumber_config_rejects_impossible_leaf_target() -> None:
+    client = TestClient(get_app())
+    before = client.get("/api/config/crop?crop=cucumber").json()
+    assert (before["pruning_threshold"], before["target_leaf_count"]) == (19, 17)
+    response = client.post("/api/config/crop?crop=cucumber", json={"target_leaf_count": 20})
+    assert response.status_code == 422
+    assert client.get("/api/config/crop?crop=cucumber").json() == before
 
 
 def test_prune_endpoint_queues_reset_before_cucumber_simulation_start() -> None:

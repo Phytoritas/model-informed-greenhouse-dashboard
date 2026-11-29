@@ -166,7 +166,7 @@ class FakeModel:
             0.06,
             0.18 + (self.u_PAR * 0.00008) + (self.u_CO2 * 0.00002) - max(0.0, temp_c - 29.0) * 0.01,
         )
-        return gross, None, stomatal
+        return gross, stomatal
 
     def calculate_instantaneous_respiration(self, temp_k: float) -> float:
         temp_c = temp_k - 273.15

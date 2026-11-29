@@ -103,7 +103,8 @@ export default function AskKnowledgeBoard({
     }, [crop, clear]);
 
     useEffect(() => {
-        if (!searchRequest?.query?.trim() || searchRequest.autoRun === false || handledRequestRef.current === searchRequest.nonce) {
+        const query = searchRequest?.query;
+        if (!searchRequest || !query?.trim() || searchRequest.autoRun === false || handledRequestRef.current === searchRequest.nonce) {
             return;
         }
         // Let StrictMode finish its setup/cleanup replay before consuming the seed.
@@ -111,7 +112,7 @@ export default function AskKnowledgeBoard({
             handledRequestRef.current = searchRequest.nonce;
             void runSearch({
                 crop,
-                query: searchRequest.query,
+                query,
                 limit: 4,
             });
         }, 0);

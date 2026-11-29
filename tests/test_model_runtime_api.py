@@ -5,18 +5,41 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 import pandas as pd
+from tomato_runtime_fixture import seed_tomato_adapter
 
 from model_informed_greenhouse_dashboard import get_app
 from model_informed_greenhouse_dashboard.backend.app.adapters.cucumber import (
     CucumberAdapter,
 )
-from model_informed_greenhouse_dashboard.backend.app.adapters.tomato import TomatoAdapter
 
 
 def _backend_main():
     from model_informed_greenhouse_dashboard.backend.app import main as backend_main
 
     return backend_main
+
+
+def test_replay_reports_incompatible_legacy_tomato_snapshot(tmp_path, monkeypatch):
+    store_module = _model_store_module()
+    monkeypatch.setattr(store_module, "DEFAULT_MODEL_RUNTIME_DB_PATH", tmp_path / "runtime.sqlite3")
+    store = store_module.ModelStateStore()
+    saved = store.persist_snapshot(
+        greenhouse_id="tomato",
+        crop="tomato",
+        snapshot_time=datetime(2024, 6, 13, tzinfo=UTC),
+        adapter_name="tomato",
+        adapter_version="1.0.0",
+        normalized_snapshot={"state": {"lai": 1.5}},
+        raw_adapter_state={"W_fr": 0.0},
+        source="test",
+    )
+    response = TestClient(get_app()).post(
+        "/api/models/replay",
+        json={"crop": "tomato", "snapshot_id": saved["snapshot_id"], "events": []},
+    )
+    assert response.status_code == 409
+    assert "tomato adapter 1.0" in response.json()["detail"]
+    assert store.load_snapshot(saved["snapshot_id"])["raw_adapter_state"] == {"W_fr": 0.0}
 
 
 def _model_store_module():
@@ -55,31 +78,6 @@ def _seed_cucumber_adapter() -> CucumberAdapter:
         "T_canopy_C": 23.5,
     }
     adapter._last_datetime = datetime(2026, 4, 7, 9, 0, tzinfo=UTC)
-    return adapter
-
-
-def _seed_tomato_adapter() -> TomatoAdapter:
-    adapter = TomatoAdapter()
-    model = adapter.model
-    model.truss_count = 3
-    model.n_f = 4
-    model.truss_cohorts = [
-        {"tdvs": 0.55, "n_fruits": 4, "w_fr_cohort": 14.0, "active": True, "mult": 1.0},
-        {"tdvs": 0.43, "n_fruits": 4, "w_fr_cohort": 11.0, "active": True, "mult": 1.0},
-        {"tdvs": 0.21, "n_fruits": 4, "w_fr_cohort": 6.0, "active": True, "mult": 1.0},
-    ]
-    model.W_lv = 78.0
-    model.W_st = 36.0
-    model.W_rt = 18.0
-    model.W_fr = sum(cohort["w_fr_cohort"] for cohort in model.truss_cohorts)
-    model.W_fr_harvested = 9.0
-    model.LAI = 2.35
-    adapter._last_state = {
-        "crop_efficiency": 1.18,
-        "gross_photosynthesis_umol_m2_s": 12.4,
-        "T_canopy_C": 24.1,
-    }
-    adapter._last_datetime = datetime(2026, 4, 7, 10, 0, tzinfo=UTC)
     return adapter
 
 
@@ -175,7 +173,7 @@ def test_model_replay_endpoint_applies_tomato_fruit_thinning(
     tmp_path: Path,
 ) -> None:
     backend_main = _backend_main()
-    backend_main.app_state["tomato"]["adapter"] = _seed_tomato_adapter()
+    backend_main.app_state["tomato"]["adapter"] = seed_tomato_adapter()
     store_module = _model_store_module()
     monkeypatch.setattr(
         store_module,

@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from tomato_runtime_fixture import seed_tomato_adapter
 
 from model_informed_greenhouse_dashboard import get_app
 from model_informed_greenhouse_dashboard.backend.app.adapters.cucumber import (
@@ -75,33 +76,8 @@ def _seed_cucumber_adapter() -> CucumberAdapter:
     return adapter
 
 
-def _seed_tomato_adapter() -> TomatoAdapter:
-    adapter = TomatoAdapter()
-    model = adapter.model
-    model.u_PAR = 1080.0
-    model.u_CO2 = 760.0
-    model.RH = 0.72
-    model.Ci = model.u_CO2 * 0.7
-    model.truss_count = 3
-    model.n_f = 4
-    model.truss_cohorts = [
-        {"tdvs": 0.55, "n_fruits": 4, "w_fr_cohort": 14.0, "active": True, "mult": 1.0},
-        {"tdvs": 0.43, "n_fruits": 4, "w_fr_cohort": 11.0, "active": True, "mult": 1.0},
-        {"tdvs": 0.21, "n_fruits": 4, "w_fr_cohort": 6.0, "active": True, "mult": 1.0},
-    ]
-    model.W_lv = 78.0
-    model.W_st = 36.0
-    model.W_rt = 18.0
-    model.W_fr = sum(cohort["w_fr_cohort"] for cohort in model.truss_cohorts)
-    model.W_fr_harvested = 9.0
-    model.LAI = 2.35
-    adapter._last_state = {
-        "crop_efficiency": 1.18,
-        "gross_photosynthesis_umol_m2_s": 12.4,
-        "T_canopy_C": 24.1,
-    }
-    adapter._last_datetime = datetime(2026, 4, 7, 10, 0, tzinfo=UTC)
-    return adapter
+def _seed_tomato_adapter(co2_ppm: float = 760.0) -> TomatoAdapter:
+    return seed_tomato_adapter(ppfd_umol_m2_s=1080.0, co2_ppm=co2_ppm)
 
 
 def _build_snapshot_record(adapter, crop: str) -> dict:
@@ -146,9 +122,7 @@ def test_run_bounded_scenario_high_ambient_co2_reduces_co2_step_gain() -> None:
         horizons_hours=[336],
     )
 
-    high_co2_adapter = _seed_tomato_adapter()
-    high_co2_adapter.model.u_CO2 = 980.0
-    high_co2_adapter.model.Ci = high_co2_adapter.model.u_CO2 * 0.7
+    high_co2_adapter = _seed_tomato_adapter(co2_ppm=980.0)
     high_co2_snapshot = _build_snapshot_record(high_co2_adapter, "tomato")
     high_co2_gain_payload = run_bounded_scenario(
         high_co2_snapshot,

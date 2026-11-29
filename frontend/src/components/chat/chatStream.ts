@@ -31,9 +31,12 @@ export type ChatStreamEvent =
  * would show the reader a plausible answer with a hole in the middle.
  */
 export class ChatStreamParseError extends Error {
-    constructor(readonly line: string) {
+    readonly line: string;
+
+    constructor(line: string) {
         super('The answer stream was interrupted.');
         this.name = 'ChatStreamParseError';
+        this.line = line;
     }
 }
 

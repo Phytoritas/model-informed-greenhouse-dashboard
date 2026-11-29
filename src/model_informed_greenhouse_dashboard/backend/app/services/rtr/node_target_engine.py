@@ -5,6 +5,10 @@ from __future__ import annotations
 import math
 from typing import Any, Mapping
 
+from ..crop_models.tomato_v2 import (
+    DeKoningParameters,
+    de_koning_flowering_rate_trusses_per_day,
+)
 from .controller_contract import RTROptimizationInputs, horizon_hours
 
 
@@ -29,6 +33,27 @@ def _tomato_fr_rate_day(
             _safe_float(raw_adapter_state.get("fr_T_max_valid"), 23.0),
         )
     return max(0.0, -0.2903 + (0.1454 * math.log(max(1.0, t_for_fr))))
+
+
+def _tomato_v2_anthesis_clock(
+    raw_adapter_state: Mapping[str, Any],
+) -> tuple[float, DeKoningParameters] | None:
+    """Crop age and parameters of the De Koning clock in a TomatoModel 2.0 snapshot.
+
+    The clock exists from the first anthesis onwards. Its crop age is the
+    continuous flowering-truss ordinal A = 1 + cumulative appearance progress,
+    the value the clock itself passes to the De Koning flowering rate.
+    Snapshots of the earlier model and V2 crops before their first anthesis
+    carry no clock and return None.
+    """
+    try:
+        growth_state = raw_adapter_state["model_state"]["growth"]["state"]
+        clock_state = growth_state["anthesis_clock"]["state"]
+        crop_age = 1.0 + float(clock_state["cumulative_appearance_progress"])
+        parameters = DeKoningParameters(**clock_state["parameters"]["state"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return crop_age, parameters
 
 
 def _tomato_fdvr_rate_day(
@@ -103,6 +128,16 @@ def predict_development_rate_day(
     )
     if active_truss_progress is not None:
         return active_truss_progress
+    anthesis_clock = _tomato_v2_anthesis_clock(raw_adapter_state)
+    if anthesis_clock is not None:
+        crop_age, parameters = anthesis_clock
+        # ln(T) needs T > 0. With the Calypso parameters the rate is already
+        # zero below about 8 °C, so flooring T at 1 °C keeps that zero for
+        # non-positive temperatures.
+        flowering_rate = de_koning_flowering_rate_trusses_per_day(
+            max(1.0, mean_air_temp_c), crop_age, parameters
+        )
+        return flowering_rate * 3.0
     return _tomato_fr_rate_day(
         raw_adapter_state=raw_adapter_state,
         mean_air_temp_c=mean_air_temp_c,

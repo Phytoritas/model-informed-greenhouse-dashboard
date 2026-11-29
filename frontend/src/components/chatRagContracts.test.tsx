@@ -172,7 +172,13 @@ describe('live chat and retrieval caller contracts', () => {
 
     it.each(['current snapshot', 'history'] as const)(
         'excludes unavailable photosynthesis=12.8 from the outgoing recentSummary using %s', async (source) => {
-            const missing = { ...currentData, fieldAvailability: { photosynthesis: false, temperature: true } };
+            const missing: SensorData = {
+                ...currentData,
+                fieldAvailability: {
+                    temperature: true, humidity: true, co2: true, light: true,
+                    vpd: true, stomatalConductance: true, photosynthesis: false,
+                },
+            };
             const fetchMock = vi.fn().mockResolvedValue(response({ text: reply }));
             vi.stubGlobal('fetch', fetchMock);
             render(chat('Cucumber', missing, source === 'history' ? [

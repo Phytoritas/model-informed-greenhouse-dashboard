@@ -28,7 +28,7 @@ const CropDetails = ({ crop, currentData, metrics }: CropDetailsProps) => {
             fruitsPerTruss: '화방당 과실 수',
             update: '업데이트',
             fruitsPerTrussHint: '권장값: 광량에 따라 3-6과 수준으로 관리하세요.',
-            pruningThreshold: '전정 기준 마디 수',
+            pruningThreshold: '적엽 전 최대 엽수',
             targetLeafCount: '목표 엽수',
             applySettings: '설정 적용',
             processing: '처리 중...',
@@ -62,7 +62,7 @@ const CropDetails = ({ crop, currentData, metrics }: CropDetailsProps) => {
             fruitsPerTruss: 'Fruits per Truss',
             update: 'Update',
             fruitsPerTrussHint: 'Recommended: 3-6 fruits depending on light levels.',
-            pruningThreshold: 'Pruning Threshold (Nodes)',
+            pruningThreshold: 'Maximum Leaves Before Pruning',
             targetLeafCount: 'Target Leaf Count',
             applySettings: 'Apply Settings',
             processing: 'Processing...',
@@ -93,8 +93,8 @@ const CropDetails = ({ crop, currentData, metrics }: CropDetailsProps) => {
     const [nFruitsPerTruss, setNFruitsPerTruss] = useState(4);
 
     // Cucumber Config
-    const [pruningThreshold, setPruningThreshold] = useState(18);
-    const [targetLeafCount, setTargetLeafCount] = useState(15);
+    const [pruningThreshold, setPruningThreshold] = useState(19);
+    const [targetLeafCount, setTargetLeafCount] = useState(17);
     const [pruneLoading, setPruneLoading] = useState(false);
     const growthStatusValue = crop === 'Tomato'
         ? metrics.growth.activeTrusses
@@ -162,8 +162,8 @@ const CropDetails = ({ crop, currentData, metrics }: CropDetailsProps) => {
                     if (crop === 'Tomato') {
                         setNFruitsPerTruss(data.n_fruits_per_truss || 4);
                     } else {
-                        setPruningThreshold(data.pruning_threshold || 18);
-                        setTargetLeafCount(data.target_leaf_count || 15);
+                        setPruningThreshold(data.pruning_threshold ?? 19);
+                        setTargetLeafCount(data.target_leaf_count ?? 17);
                     }
                 }
             } catch (err) {

@@ -12,6 +12,7 @@ from ..adapters.base import (
     environment_quality,
     finite_number,
     model_output_is_valid,
+    with_row_photon_flux,
 )
 from .ingest import normalize_environment_frame
 
@@ -165,6 +166,7 @@ class Simulator:
         """
         try:
             # The adapter uses this interval only until a previous timestamp exists.
+            row = with_row_photon_flux(row)
             model_row = {**row, "dt_seconds": self.step_sim_duration_seconds}
             result = self.adapter.step(model_row)
             quality = environment_quality(row)

@@ -1,6 +1,7 @@
 from datetime import UTC, datetime
 
 import pytest
+from tomato_runtime_fixture import seed_tomato_adapter
 
 from model_informed_greenhouse_dashboard.backend.app.services import (
     advisor_context_builder,
@@ -71,33 +72,6 @@ def _seed_cucumber_runtime_state(leaf_count: int = 18):
         "T_canopy_C": 23.5,
     }
     adapter._last_datetime = datetime(2026, 4, 7, 9, 0, tzinfo=UTC)
-    return adapter
-
-
-def _seed_tomato_runtime_state(fruits_per_truss: int = 4):
-    from model_informed_greenhouse_dashboard.backend.app.adapters.tomato import TomatoAdapter
-
-    adapter = TomatoAdapter()
-    model = adapter.model
-    model.truss_count = 3
-    model.n_f = fruits_per_truss
-    model.truss_cohorts = [
-        {"tdvs": 0.55, "n_fruits": fruits_per_truss, "w_fr_cohort": 3.5 * fruits_per_truss, "active": True, "mult": 1.0},
-        {"tdvs": 0.43, "n_fruits": fruits_per_truss, "w_fr_cohort": 2.75 * fruits_per_truss, "active": True, "mult": 1.0},
-        {"tdvs": 0.21, "n_fruits": fruits_per_truss, "w_fr_cohort": 1.5 * fruits_per_truss, "active": True, "mult": 1.0},
-    ]
-    model.W_lv = 78.0
-    model.W_st = 36.0
-    model.W_rt = 18.0
-    model.W_fr = sum(cohort["w_fr_cohort"] for cohort in model.truss_cohorts)
-    model.W_fr_harvested = 9.0
-    model.LAI = 2.35
-    adapter._last_state = {
-        "crop_efficiency": 1.18,
-        "gross_photosynthesis_umol_m2_s": 12.4,
-        "T_canopy_C": 24.1,
-    }
-    adapter._last_datetime = datetime(2026, 4, 7, 10, 0, tzinfo=UTC)
     return adapter
 
 
@@ -2204,7 +2178,7 @@ def _legacy_test_build_work_event_compare_payload_supports_tomato_fruit_thinning
     )
 
     store = model_state_store.ModelStateStore()
-    adapter = _seed_tomato_runtime_state()
+    adapter = seed_tomato_adapter()
     snapshot = store.persist_snapshot(
         greenhouse_id="tomato",
         crop="tomato",
@@ -2255,7 +2229,7 @@ def test_build_work_event_compare_payload_supports_tomato_fruit_thinning_candida
     )
 
     store = model_state_store.ModelStateStore()
-    adapter = _seed_tomato_runtime_state()
+    adapter = seed_tomato_adapter()
     snapshot = store.persist_snapshot(
         greenhouse_id="tomato",
         crop="tomato",
@@ -2321,7 +2295,7 @@ def test_build_work_event_compare_payload_tomato_sink_overload_matrix(
 
     greenhouse_id = f"gh-tomato-{fruits_per_truss}"
     store = model_state_store.ModelStateStore()
-    adapter = _seed_tomato_runtime_state(fruits_per_truss=fruits_per_truss)
+    adapter = seed_tomato_adapter(fruits_per_truss=fruits_per_truss)
     snapshot = store.persist_snapshot(
         greenhouse_id=greenhouse_id,
         crop="tomato",

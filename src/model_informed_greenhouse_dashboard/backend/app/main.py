@@ -11,10 +11,11 @@ from zoneinfo import ZoneInfo
 import httpx
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 from typing import Dict, Any, Optional, Literal
 
+from .adapters.base import IncompatibleModelSnapshot
 from .config import settings, greenhouse_config
 from .ws import manager
 from .services.advisory_api import (
@@ -466,12 +467,13 @@ def _default_ops_config() -> Dict[str, float]:
 
 
 def _default_crop_config(crop: str) -> Dict[str, int]:
+    defaults = greenhouse_config["crops"][crop]
     if crop == "tomato":
-        return {"n_fruits_per_truss": 4}
+        return {"n_fruits_per_truss": defaults["n_fruits_per_truss_default"]}
 
     return {
-        "pruning_threshold": 18,
-        "target_leaf_count": 15,
+        "pruning_threshold": defaults["pruning_threshold"],
+        "target_leaf_count": defaults["target_leaf_count"],
         "current_leaf_count": 0,
     }
 
@@ -913,7 +915,7 @@ def _get_crop_config_store(crop: str) -> Dict[str, int]:
     crop_state = app_state[crop]
     crop_config = crop_state.get("crop_config")
     if crop_config is None:
-        crop_config = _default_crop_config(crop)
+        crop_config = {}
         crop_state["crop_config"] = crop_config
 
     return crop_config
@@ -925,24 +927,29 @@ def _apply_crop_config_to_adapter(crop: str) -> bool:
     if adapter is None:
         return False
 
-    crop_config = _get_crop_config_store(crop)
-    if crop == "tomato":
-        adapter.model.n_f = crop_config["n_fruits_per_truss"]
-    else:
-        adapter.model.pruning_threshold = crop_config["pruning_threshold"]
-        adapter.model.target_leaf_count = crop_config["target_leaf_count"]
+    frame = crop_state.get("df_env")
+    input_columns = set() if frame is None else set(frame.columns)
+    if "fruits_per_truss" in input_columns:
+        input_columns.add("n_fruits_per_truss")
+    # Native crop settings in uploaded rows take precedence over site defaults.
+    # Explicit settings entered on the dashboard take precedence over both.
+    defaults = {
+        name: value for name, value in _default_crop_config(crop).items()
+        if name != "current_leaf_count" and name not in input_columns
+    }
+    adapter.configure({**defaults, **_get_crop_config_store(crop)})
 
     return True
 
 
 def _serialize_crop_config(crop: str) -> Dict[str, Any]:
-    crop_config = dict(_get_crop_config_store(crop))
+    crop_config = {**_default_crop_config(crop), **_get_crop_config_store(crop)}
     crop_state = app_state[crop]
     adapter = crop_state.get("adapter")
 
     if crop == "tomato":
         if adapter is not None:
-            crop_config["n_fruits_per_truss"] = getattr(adapter.model, "n_f", crop_config["n_fruits_per_truss"])
+            crop_config["n_fruits_per_truss"] = adapter.n_fruits_per_truss
         return {"crop": crop, **crop_config}
 
     if adapter is not None:
@@ -1386,7 +1393,7 @@ def _build_rtr_crop_specific_insight(context) -> Dict[str, Any]:
         sink_strength = float(cohort.get("n_fruits", 0.0)) * float(cohort.get("w_fr_cohort", 0.0))
         if sink_strength > dominant_sink:
             dominant_sink = sink_strength
-            dominant_cohort_id = index
+            dominant_cohort_id = cohort.get("cohort_id", index)
     return {
         "crop": "tomato",
         "active_trusses": int(tomato.get("active_trusses", 0)),
@@ -1670,6 +1677,11 @@ app.add_middleware(
 )
 
 
+@app.exception_handler(IncompatibleModelSnapshot)
+async def incompatible_snapshot_response(request: Request, exc: IncompatibleModelSnapshot):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
+
+
 # ===== REST Endpoints =====
 
 
@@ -1685,6 +1697,7 @@ async def list_environment_datasets():
     return {
         "status": "success",
         "required_columns": list(REQUIRED_COLUMNS),
+        "alternative_columns": {"PAR_umol": ["SW_in_Wm2"]},
         "datasets": [info.to_dict() for info in list_datasets()],
     }
 
@@ -2493,6 +2506,13 @@ async def update_crop_config(config: CropConfig, crop: str):
 
     crop_config = _get_crop_config_store(crop)
     config_payload = config.model_dump(exclude_none=True)
+    if crop == "cucumber":
+        candidate = {**_serialize_crop_config(crop), **config_payload}
+        if candidate["target_leaf_count"] > candidate["pruning_threshold"]:
+            raise HTTPException(
+                status_code=422,
+                detail="Target leaf count must not exceed the pruning threshold.",
+            )
     crop_config.update(config_payload)
     applied = _apply_crop_config_to_adapter(crop)
     if applied:
