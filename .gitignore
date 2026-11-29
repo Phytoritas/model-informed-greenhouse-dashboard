@@ -43,3 +43,4 @@ scripts/Sync-GitHubLabels.ps1
 
 .env
 config.yaml
+/docs/
