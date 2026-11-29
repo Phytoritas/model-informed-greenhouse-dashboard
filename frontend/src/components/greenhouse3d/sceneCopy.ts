@@ -1,0 +1,81 @@
+import type { AppLocale } from '../../i18n/locale';
+
+const english = {
+  '경북대 온실': 'KNU greenhouse',
+  '경북대 온실 3D 시각화': 'KNU greenhouse 3D viewer',
+  '경북대 온실 3D 장면': '3D scene of the KNU greenhouse',
+  '온실 형상 불러오는 중': 'Loading greenhouse geometry',
+  '3D 표시 항목': '3D layers',
+  '생육': 'Growth',
+  '센서': 'Sensors',
+  '온도': 'Temperature',
+  '기온': 'Air temperature',
+  '습도': 'Humidity',
+  '기류': 'Airflow',
+  '경북대 온실을 불러오고 있습니다': 'Loading the KNU greenhouse',
+  '3D 온실을 표시할 수 없습니다': 'The 3D greenhouse could not be displayed',
+  '다시 불러오기': 'Reload',
+  '입력 대기': 'Awaiting data',
+  '태양 고도': 'Solar elevation',
+  '태양 시각 입력 대기': 'Awaiting simulation time',
+  '위치·시각으로 계산': 'From site location and time',
+  '지평선 아래': 'Below the horizon',
+  '시뮬레이션 시각 기준': 'Based on simulation time',
+  '예시 센서': 'Example sensor',
+  '재배 구역': 'Crop area',
+  '군락 상부': 'Upper canopy',
+  '재배 구역 안쪽': 'Inner crop area',
+  '환경 입력 · 위치는 예시': 'Climate input at an illustrative location',
+  '선택 작물': 'Selected plant',
+  '작물 미리보기 닫기': 'Close plant preview',
+  '오이 형상 예시': 'Illustrative cucumber plant',
+  'VTC 원본 구조': 'Original VTC plant geometry',
+  '작물 확대': 'View plant',
+  '생육 표시': 'Crop growth',
+  '모델 계산 상태 확인 필요': 'Check the crop model status',
+  '생육 입력 대기': 'Awaiting crop growth data',
+  '생육 입력 0 · 작물 표시 대기': 'Growth inputs are zero. The plant will appear as it grows.',
+  '모델 생육에 따른 크기 예시': 'Plant size reflects modeled growth.',
+  '3D 표시 설명': '3D scene legend',
+  '예시 분포': 'Illustrative pattern',
+  '환경 입력을 기다리고 있습니다': 'Awaiting climate data',
+  '모델 계산 상태를 확인해 주세요': 'Check the crop model status.',
+  '흐름 방향 예시': 'Example flow direction',
+  '온도·습도 입력에 따른 시각화': 'Based on air temperature and humidity',
+  '환경 입력': 'Climate input',
+  '센서 위치 예시': 'Example sensor locations',
+  '같은 시점의 환경 입력을 표시합니다': 'Values are from the selected time.',
+  '온실 전체': 'Whole greenhouse',
+  '3D 확대': 'Zoom in',
+  '3D 축소': 'Zoom out',
+  '3D 시점 초기화': 'Reset 3D view',
+  '원본 ENU 모형 방위 · 설치 방위 실측값 아님': 'The compass follows the east, north and up axes of the source model.',
+  '모형 방위': 'Model north',
+  '원본 온실 구조 · 재식·크기·센서 위치는 예시': 'Source greenhouse geometry · Illustrative crop layout, plant size and sensor locations',
+  '드래그 회전 · 휠/핀치 확대 · R 초기화': 'Drag to rotate · Scroll or pinch to zoom · R to reset',
+  '3D 장면을 불러오지 못했습니다.': 'The 3D scene could not be loaded.',
+  '온실 형상 파일을 불러오지 못했습니다.': 'The greenhouse geometry files could not be loaded.',
+  '온실 형상 파일을 읽을 수 없습니다.': 'The greenhouse geometry file could not be read.',
+  '온실 형상 파일이 완전하지 않습니다.': 'The greenhouse geometry file is incomplete.',
+  '이 브라우저에서 WebGL2를 사용할 수 없습니다. 다른 브라우저에서 3D 온실을 열어 주세요.': 'WebGL 2 is unavailable in this browser. Open the greenhouse in a browser that supports it.',
+  '그래픽 프로그램을 준비하지 못했습니다.': 'The graphics program could not be initialized.',
+  '그래픽 셰이더를 준비하지 못했습니다.': 'A graphics shader could not be created.',
+  '3D 그래픽을 초기화하지 못했습니다.': 'The 3D graphics could not be initialized.',
+  '3D 그래픽을 연결하지 못했습니다.': 'The 3D graphics program could not be linked.',
+  '3D 형상을 위한 메모리가 부족합니다.': 'There is not enough memory for the 3D geometry.',
+  '3D 형상을 준비하지 못했습니다.': 'The 3D geometry could not be initialized.',
+  '3D 장면을 그리지 못했습니다. 다시 불러와 주세요.': 'The 3D scene could not be drawn. Reload the viewer.',
+  '그래픽 연결이 끊겼습니다. 다시 불러와 주세요.': 'The graphics connection was lost. Reload the viewer.',
+  '그래픽 연결이 복구되었습니다. 다시 불러오기를 눌러 주세요.': 'The graphics connection was restored. Select Reload to reopen the viewer.',
+} as const;
+
+export type SceneMessage = keyof typeof english;
+
+export function sceneText(locale: AppLocale, message: SceneMessage) {
+  return locale === 'ko' ? message : english[message];
+}
+
+export function sceneErrorText(locale: AppLocale, message: string | null) {
+  if (!message) return sceneText(locale, '3D 장면을 불러오지 못했습니다.');
+  return Object.prototype.hasOwnProperty.call(english, message) ? sceneText(locale, message as SceneMessage) : message;
+}
