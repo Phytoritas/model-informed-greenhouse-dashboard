@@ -3,7 +3,7 @@ import { Activity, Calculator, Gauge, Sigma } from 'lucide-react';
 import { useModelRuntimeWorkbench, type ModelScenarioControls } from '../../hooks/useModelRuntimeWorkbench';
 import { useLocale } from '../../i18n/LocaleProvider';
 import type { CropType } from '../../types';
-import { getControlDisplayCopy } from '../../utils/displayCopy';
+import { getControlDisplayCopy, getRuntimeConstraintDisplayCopy } from '../../utils/displayCopy';
 import { Button } from '../ui/button';
 import ScientificText from '../common/ScientificText';
 import { Input } from '../ui/input';
@@ -35,6 +35,11 @@ const SENSITIVITY_TARGETS: readonly { value: string; ko: string; en: string }[] 
   { value: 'source_sink_balance_72h', ko: '소스/싱크 균형 (72시간)', en: 'Source–sink balance (72 h)' },
   { value: 'energy_load_index_72h', ko: '에너지 비교 지표 (무차원)', en: 'Energy comparison index (dimensionless)' },
 ];
+
+const CONSTRAINT_SEVERITY_LABELS: Record<'ko' | 'en', Record<string, string>> = {
+  ko: { high: '심각도 높음', medium: '심각도 중간', low: '심각도 낮음' },
+  en: { high: 'High severity', medium: 'Medium severity', low: 'Low severity' },
+};
 
 function toNumber(value: string): number {
   const parsed = Number(value);
@@ -138,6 +143,7 @@ export default function ModelScenarioWorkbench({ crop }: ModelScenarioWorkbenchP
         running: '계산 중입니다...',
         failed: '계산에 실패했습니다',
         nextStep: '다음 단계',
+        constraintsTitle: '재배 조건 경고',
         nextStepUp: '생산 비교 지표가 올라가는 방향입니다. 바로 적용하지 말고 현재 제약 조건과 입력값을 확인한 뒤, RTR 최적화 화면에서 온도 전략과 함께 비교하세요.',
         nextStepDown: '생산 비교 지표가 내려가는 방향입니다. 입력한 변경량과 현재 제약 조건을 다시 확인하고, RTR 최적화 화면에서 함께 비교하세요.',
         nextStepFlat: '기준안과 차이가 거의 없습니다. 입력값과 제약 조건이 맞는지 먼저 확인하세요.',
@@ -171,6 +177,7 @@ export default function ModelScenarioWorkbench({ crop }: ModelScenarioWorkbenchP
         running: 'Computing...',
         failed: 'The computation failed',
         nextStep: 'Next step',
+        constraintsTitle: 'Crop and climate warnings',
         nextStepUp: 'The production index moves up. Do not apply it directly: check the current constraints and inputs, then compare it against the temperature strategy on the RTR screen.',
         nextStepDown: 'The production index moves down. Recheck the entered change and the current constraints, then compare on the RTR screen.',
         nextStepFlat: 'There is almost no difference from the baseline. Check that the inputs and constraints are correct first.',
@@ -189,6 +196,11 @@ export default function ModelScenarioWorkbench({ crop }: ModelScenarioWorkbenchP
   }, [runs.scenario.result]);
 
   const sensitivityRows = useMemo(() => asArray(runs.sensitivity.result?.sensitivities), [runs.sensitivity.result]);
+
+  const scenarioConstraints = useMemo(
+    () => asArray(runs.scenario.result?.violated_constraints),
+    [runs.scenario.result],
+  );
 
   const headlineDeltaPct = useMemo(() => {
     for (const { row, baseline } of scenarioRows) {
@@ -389,6 +401,32 @@ export default function ModelScenarioWorkbench({ crop }: ModelScenarioWorkbenchP
                     </div>
                   );
                 })}
+                {scenarioConstraints.length > 0 ? (
+                  <div className="rounded-[var(--sg-radius-md)] border border-[color:var(--sg-status-delayed-text)]/25 bg-[color:var(--sg-status-delayed-bg)] p-3">
+                    <p className="sg-eyebrow text-[color:var(--sg-status-delayed-text)]">{copy.constraintsTitle}</p>
+                    <ul className="mt-2 grid gap-2">
+                      {scenarioConstraints.map((violation, index) => {
+                        const constraintCopy = getRuntimeConstraintDisplayCopy(
+                          { code: String(violation.code ?? ''), control: String(violation.control ?? '') },
+                          locale,
+                        );
+                        const severity = String(violation.severity ?? '');
+                        const severityLabel = CONSTRAINT_SEVERITY_LABELS[locale][severity];
+                        return (
+                          <li key={`${String(violation.code ?? 'constraint')}-${index}`}>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="text-sm font-bold text-[color:var(--sg-text-strong)]">{constraintCopy.title}</p>
+                              {severityLabel ? (
+                                <StatusChip tone={severity === 'high' ? 'critical' : 'warning'}>{severityLabel}</StatusChip>
+                              ) : null}
+                            </div>
+                            <p className="mt-1 text-sm leading-6 text-[color:var(--sg-text-strong)]">{constraintCopy.body}</p>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                ) : null}
                 {nextStepMessage ? (
                   <div className="rounded-[var(--sg-radius-md)] border border-[color:var(--sg-outline-soft)] bg-white p-3">
                     <p className="sg-eyebrow">{copy.nextStep}</p>

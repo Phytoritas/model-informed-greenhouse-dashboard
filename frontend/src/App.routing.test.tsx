@@ -309,10 +309,12 @@ vi.mock('./hooks/useRtrProfiles', () => ({
   }),
 }))
 
+const recordRtrActive = vi.fn<(active: boolean) => void>()
 vi.mock('./hooks/useRtrOptimizer', () => ({
-  useRtrOptimizer: ({ crop }: { crop: 'Cucumber' | 'Tomato' }) => (
-    crop === 'Tomato' ? tomatoRtrOptimizerState : cucumberRtrOptimizerState
-  ),
+  useRtrOptimizer: ({ crop, active }: { crop: 'Cucumber' | 'Tomato', active: boolean }) => {
+    recordRtrActive(active)
+    return crop === 'Tomato' ? tomatoRtrOptimizerState : cucumberRtrOptimizerState
+  },
 }))
 
 vi.mock('./hooks/useSmartGrowKnowledge', () => ({
@@ -786,6 +788,13 @@ describe('App routed shell', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+  })
+
+  it('starts the RTR optimizer only when its scenario tab is selected', async () => {
+    renderApp('/scenarios')
+    expect(recordRtrActive).toHaveBeenLastCalledWith(false)
+    fireEvent.click(screen.getByRole('button', { name: 'Action:scenario-rtr' }))
+    await waitFor(() => expect(recordRtrActive).toHaveBeenLastCalledWith(true))
   })
 
   it('renders the direct route entry without falling back to the giant overview stack', async () => {

@@ -31,6 +31,8 @@ The **Scenario Lab** compares a candidate change in day or night temperature, da
 
 <p align="center">
   <img src="docs/images/dashboard-scenario-lab.png" alt="Fourteen-day tomato scenario with warmer day and night temperatures, higher daytime CO₂ and lower humidity. The modeled production index rises from 75.60 to 77.34 and the energy index rises by 3.38 points relative to the baseline." width="100%">
+  <br>
+  <sub>In this 14-day tomato scenario, the model estimates a 2.3% higher production index than under the current settings and flags a risk of heat stress at the higher daytime temperature.</sub>
 </p>
 
 The **RTR Optimizer** starts from an RTR line fitted to days of good production and searches day and night heating and cooling setpoints. It evaluates each candidate on a copy of the current crop model and weighs crop growth against humidity and disease risk, energy and labor.

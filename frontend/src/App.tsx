@@ -641,7 +641,7 @@ function App() {
   const selectedAreaState = areaByCrop[selectedCrop];
   const rtrOptimizerRouteActive = activeSection.key === 'control'
     || activeSection.key === 'rtr'
-    || activeSection.key === 'scenarios';
+    || (activeSection.key === 'scenarios' && activePanelId === 'scenario-rtr');
   const rtrOptimizerState = useRtrOptimizer({
     crop: selectedCrop,
     actualAreaM2: selectedAreaState.actualAreaM2,
