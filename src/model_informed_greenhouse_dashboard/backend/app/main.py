@@ -3566,7 +3566,8 @@ async def optimize_rtr(req: RTROptimizeRequest):
         context,
     ) = _build_rtr_request_bundle(req.model_dump(exclude_none=True))
     baseline_candidate = _build_rtr_baseline_candidate(context, optimization_inputs)
-    optimized_candidate = optimize_rtr_targets(
+    optimized_candidate = await asyncio.to_thread(
+        optimize_rtr_targets,
         context=context,
         optimization_inputs=optimization_inputs,
     )
@@ -3651,7 +3652,8 @@ async def run_rtr_optimizer_scenario(req: RTRScenarioRequest):
         optimization_inputs,
         context,
     ) = _build_rtr_request_bundle(req.model_dump(exclude_none=True))
-    scenarios = run_rtr_scenarios(
+    scenarios = await asyncio.to_thread(
+        run_rtr_scenarios,
         context=context,
         optimization_inputs=optimization_inputs,
     )
@@ -3823,11 +3825,13 @@ async def compute_rtr_optimizer_sensitivity(req: RTRSensitivityRequest):
         optimization_inputs,
         context,
     ) = _build_rtr_request_bundle(req.model_dump(exclude_none=True))
-    optimized_candidate = optimize_rtr_targets(
+    optimized_candidate = await asyncio.to_thread(
+        optimize_rtr_targets,
         context=context,
         optimization_inputs=optimization_inputs,
     )
-    sensitivity_payload = compute_rtr_temperature_sensitivity(
+    sensitivity_payload = await asyncio.to_thread(
+        compute_rtr_temperature_sensitivity,
         context=context,
         optimization_inputs=optimization_inputs,
         optimized_candidate=optimized_candidate,

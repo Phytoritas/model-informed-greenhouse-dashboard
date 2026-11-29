@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import importlib
 import math
 import sys
@@ -1385,7 +1386,7 @@ def test_rtr_optimize_scenario_and_sensitivity_routes_return_optimizer_surfaces(
     fake_optimizer_module = types.ModuleType(
         "model_informed_greenhouse_dashboard.backend.app.services.rtr.lagrangian_optimizer"
     )
-    fake_optimizer_module.optimize_rtr_targets = lambda **kwargs: {
+    fake_solution = {
         "controls": {
             "day_min_temp_C": 20.0,
             "night_min_temp_C": 18.8,
@@ -1447,6 +1448,14 @@ def test_rtr_optimize_scenario_and_sensitivity_routes_return_optimizer_surfaces(
             "stage2_message": "ok",
         },
     }
+
+    def run_solver(**kwargs):
+        # Status polls and live crop updates share the API's event loop.
+        with pytest.raises(RuntimeError, match="no running event loop"):
+            asyncio.get_running_loop()
+        return fake_solution
+
+    fake_optimizer_module.optimize_rtr_targets = run_solver
     fake_deriver_module = types.ModuleType(
         "model_informed_greenhouse_dashboard.backend.app.services.rtr.rtr_deriver"
     )
